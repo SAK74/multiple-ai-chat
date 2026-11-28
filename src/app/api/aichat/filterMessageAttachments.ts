@@ -4,13 +4,13 @@ import {
   compressFRomDataUrl,
 } from "@/src/app/api/aichat/compress";
 import type { Attachment } from "ai";
-import { getImageSize } from "next/dist/server/image-optimizer";
+import sharp from "sharp";
 
 export function filterAttachments(attachments: Attachment[]) {
   return Promise.all(
     attachments.map(async (att) => {
       const buffer = bufferFromDataUrl(att.url);
-      const { width, height } = await getImageSize(buffer);
+      const { width, height } = await sharp(buffer).metadata();
 
       if (
         (width ?? 0) > IMAGE_AI_RESOLUTION.width ||
