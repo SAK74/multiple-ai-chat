@@ -14,6 +14,7 @@ import { db } from "@/src/lib/prisma";
 import { retrieveChatMessages } from "./retrieveChat";
 import { FINISH_NOTIFICATION } from "../../_constants";
 import { filterAttachments } from "./filterMessageAttachments";
+import { getAvailableModels } from "../models/getAvailableModels";
 
 export async function POST(request: NextRequest) {
   try {
@@ -51,7 +52,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const model = getModel({ provider, modelId, apiKey });
+    const model = getModel({
+      provider,
+      modelId,
+      apiKey,
+      models: await getAvailableModels(),
+    });
     console.log(model.provider);
 
     const dataStreamResponse = createDataStreamResponse({

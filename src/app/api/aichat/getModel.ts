@@ -1,44 +1,72 @@
 import { openai, createOpenAI } from "@ai-sdk/openai";
-import { type LanguageModel } from "ai";
+import { type LanguageModel, wrapLanguageModel } from "ai";
 import { anthropic, createAnthropic } from "@ai-sdk/anthropic";
 import { type Provider } from "../../types";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import {
+  type AvailableModels,
+  getDefaultModel,
+  isProviderModel,
+} from "../../models";
 
 export type GetModelParams = {
   provider?: Provider;
   modelId?: string;
   apiKey?: string;
+  /** Currently offered models (live list); defaults to the built-in list */
+  models?: AvailableModels;
 };
 
+/**
+ * AI SDK v4 always sends `temperature: 0` when none is set,
+ * which newer models (Claude 5.x, GPT-6.x) reject. We never set one,
+ * so drop it and let each provider use its own default.
+ */
+const withoutDefaultTemperature = (model: LanguageModel): LanguageModel =>
+  wrapLanguageModel({
+    model,
+    middleware: {
+      transformParams: async ({ params }) => ({
+        ...params,
+        temperature: undefined,
+      }),
+    },
+  });
+
 export function getModel({
-  provider,
+  provider = "openai",
   modelId,
   apiKey,
+  models,
 }: GetModelParams): LanguageModel {
-  if (apiKey) {
-    switch (provider) {
-      case "openai":
-        return createOpenAI({ apiKey })(modelId ?? "gpt-3.5-turbo");
-      case "anthropic":
-        return createAnthropic({ apiKey })(
-          modelId ?? "claude-3-haiku-20240307"
-        );
-      case "gemini":
-        return createGoogleGenerativeAI({ apiKey })(
-          modelId ?? "gemini-2.0-flash"
-        ) as unknown as LanguageModel;
-      default:
-        return openai("gpt-3.5-turbo");
-    }
-  }
+  // fall back to the provider's default for unknown/retired ids (e.g. stale localStorage)
+  const id = isProviderModel(provider, modelId, models)
+    ? modelId
+    : getDefaultModel(provider, models);
+
+  return withoutDefaultTemperature(createModel(provider, id, apiKey));
+}
+
+function createModel(
+  provider: Provider,
+  modelId: string,
+  apiKey?: string
+): LanguageModel {
   switch (provider) {
     case "openai":
-      return openai(modelId ?? "gpt-3.5-turbo");
+      return apiKey ? createOpenAI({ apiKey })(modelId) : openai(modelId);
     case "anthropic":
-      return anthropic(modelId ?? "claude-3-haiku-20240307");
+      return apiKey
+        ? createAnthropic({ apiKey })(modelId)
+        : anthropic(modelId);
     case "gemini":
-      throw Error(`Provider ${provider} requires a KEY`);
+      if (!apiKey) {
+        throw Error(`Provider ${provider} requires a KEY`);
+      }
+      return createGoogleGenerativeAI({ apiKey })(
+        modelId
+      ) as unknown as LanguageModel;
     default:
-      return openai("gpt-3.5-turbo");
+      return openai(getDefaultModel("openai"));
   }
 }
